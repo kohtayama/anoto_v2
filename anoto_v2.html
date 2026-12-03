@@ -1,0 +1,1110 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Anotoリーダー</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+JP:wght@400;500;700&display=swap">
+<style>
+  /* レイアウト：1列の計測パネル。上にファインダー、その下に読み取り値、布全体の帯状の地図、記録 */
+  :root {
+    --bg: #F2F3F6;
+    --surface: #FFFFFF;
+    --ink: #171B26;
+    --muted: #5A6174;
+    --line: #D7DBE3;
+    --accent: #2B3A94;
+    --accent-ink: #FFFFFF;
+    --ok: #1F8A57;
+    --ng: #C4412D;
+    --scope: #0D111C;
+    --scope-ink: #E8EBF5;
+    --font-body: "IBM Plex Sans JP", "Hiragino Sans", "Noto Sans JP", "Yu Gothic", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #10131B; --surface: #181C27; --ink: #E6E9F1; --muted: #9AA1B4; --line: #2B3141;
+      --accent: #8E9CFF; --accent-ink: #0F1330; --ok: #4FC58D; --ng: #FF7B64; --scope: #05070D; --scope-ink: #E8EBF5;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #10131B; --surface: #181C27; --ink: #E6E9F1; --muted: #9AA1B4; --line: #2B3141;
+    --accent: #8E9CFF; --accent-ink: #0F1330; --ok: #4FC58D; --ng: #FF7B64; --scope: #05070D; --scope-ink: #E8EBF5;
+    color-scheme: dark;
+  }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 15px;
+    line-height: 1.6;
+  }
+  .wrap {
+    max-width: 760px;
+    margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 16px 40px;
+    display: grid;
+    gap: 16px;
+  }
+  header { display: grid; gap: 2px; }
+  h1 { font-size: 1.35rem; margin: 0; letter-spacing: 0.02em; text-wrap: balance; }
+  .sub { color: var(--muted); margin: 0; font-size: 0.86rem; }
+  .scope {
+    position: relative;
+    background: var(--scope);
+    border-radius: 10px;
+    overflow: hidden;
+    aspect-ratio: 1 / 1;
+    max-width: 100%;
+  }
+  .scope canvas { display: block; width: 100%; height: 100%; }
+  .chip {
+    position: absolute; top: 10px; left: 10px;
+    font-size: 0.8rem; font-weight: 500;
+    padding: 3px 10px; border-radius: 999px;
+    background: rgba(13, 17, 28, 0.78); color: var(--scope-ink);
+    border: 1px solid rgba(232, 235, 245, 0.25);
+  }
+  .chip[data-state="ok"] { border-color: var(--ok); }
+  .chip[data-state="ng"] { border-color: var(--ng); }
+  .source {
+    position: absolute; bottom: 10px; left: 10px; max-width: calc(100% - 20px);
+    font-size: 0.75rem; color: var(--scope-ink);
+    padding: 2px 8px; border-radius: 6px; background: rgba(13, 17, 28, 0.78);
+  }
+  .source:empty { display: none; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+  button, .filebtn {
+    font: inherit; font-size: 0.92rem; font-weight: 500;
+    min-height: 44px; padding: 0 16px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;
+  }
+  button.primary, .filebtn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button:focus-visible, .filebtn:focus-within, input:focus-visible, select:focus-visible, summary:focus-visible {
+    outline: 3px solid var(--accent); outline-offset: 2px;
+  }
+  .filebtn input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .notice {
+    margin: 0; padding: 10px 12px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: 0.86rem;
+  }
+  .readout {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px;
+    background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+  }
+  @media (max-width: 520px) { .readout { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .cell { background: var(--surface); padding: 10px 12px; min-width: 0; }
+  .cell .k { font-size: 0.74rem; color: var(--muted); letter-spacing: 0.04em; }
+  .cell .v { font-family: var(--font-mono); font-size: 1.25rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .cell .v .n { white-space: nowrap; }
+  [hidden] { display: none !important; }
+  .zoom { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  .zoom input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+  .zoom button { min-width: 44px; padding-left: 0; padding-right: 0; font-size: 1.1rem; }
+  .zoom .zv { min-width: 7.5em; font-family: var(--font-mono); font-size: 0.85rem; color: var(--muted); text-align: right; }
+  .scope.live canvas { touch-action: pan-y; }
+  .cell .u { font-size: 0.78rem; color: var(--muted); margin-left: 2px; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 8px; min-width: 0; }
+  .panel h2 { font-size: 0.95rem; margin: 0; }
+  .map { width: 100%; height: auto; display: block; aspect-ratio: 230 / 44; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+  .muted { color: var(--muted); font-size: 0.84rem; }
+  details summary { cursor: pointer; font-weight: 500; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-top: 10px; }
+  .fields label { display: grid; gap: 4px; font-size: 0.84rem; color: var(--muted); }
+  .fields input, .fields select {
+    font: inherit; font-family: var(--font-mono); color: var(--ink); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; min-height: 40px;
+  }
+  .logtable { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 500; }
+  textarea { width: 100%; min-height: 90px; font-family: var(--font-mono); font-size: 0.75rem; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <h1>Anotoリーダー（紙・布）</h1>
+    <p class="sub">印刷した紙や織った布のAnotoの模様にカメラを向けると、ドットの上下左右のずれを読み、本来のAnotoの方式（6×6の符号を計算で解く）で位置を求めます。設計図や表は使わないので、Anotoの6×6符号ならどの模様でも読めます。</p>
+  </header>
+
+  <div class="scope">
+    <canvas id="view" width="640" height="640" aria-label="ファインダー。見つけたドットのうち、座標がそろった区画のものを緑で示します"></canvas>
+    <span class="chip" id="chip" data-state="">準備中</span>
+    <span class="source" id="source"></span>
+  </div>
+
+  <div class="controls">
+    <button class="primary" id="camBtn" type="button">カメラで読む</button>
+    <label class="filebtn" id="photoBtn">写真で読む<input id="photoInput" type="file" accept="image/*" capture="environment"></label>
+    <button id="torchBtn" type="button" hidden>ライト</button>
+  </div>
+  <div class="zoom" id="zoomBox" hidden>
+    <button id="zoomOut" type="button" aria-label="ズームアウト">−</button>
+    <input id="zoomRange" type="range" min="1" max="4" step="0.1" value="1" aria-label="カメラのズーム">
+    <button id="zoomIn" type="button" aria-label="ズームイン">＋</button>
+    <span class="zv" id="zoomVal">1.0×</span>
+  </div>
+  <p class="notice" id="camNotice" hidden></p>
+
+  <div class="readout" aria-live="polite">
+    <div class="cell"><div class="k">位置（列・行）</div><div class="v" id="vPos">–</div></div>
+    <div class="cell"><div class="k">列0・行0から</div><div class="v" id="vMm">–</div></div>
+    <div class="cell"><div class="k">座標がそろった区画</div><div class="v" id="vTiles">–</div></div>
+    <div class="cell"><div class="k">処理時間</div><div class="v" id="vMs">–</div></div>
+  </div>
+
+  <section class="panel" aria-labelledby="mapTitle">
+    <div class="row">
+      <h2 id="mapTitle">紙・布の上の位置</h2>
+      <span class="muted">anoto_print.pdf と織った布の模様の範囲（230列 × 36行）。十字が画面の中心、枠が見えている範囲（範囲の外の座標は地図に出ません）</span>
+    </div>
+    <canvas class="map" id="map" width="920" height="176" aria-label="模様全体の地図"></canvas>
+  </section>
+
+  <section class="panel" aria-labelledby="logTitle">
+    <div class="row">
+      <h2 id="logTitle">記録</h2>
+      <div class="controls">
+        <button id="recBtn" type="button">記録を始める</button>
+        <button id="csvBtn" type="button">CSVを保存</button>
+        <button id="clearBtn" type="button">消す</button>
+      </div>
+    </div>
+    <p class="muted" id="logInfo">記録中は、読み取りが終わるたびに1行ずつ追加します。</p>
+    <div class="logtable"><table>
+      <thead><tr><th>時刻</th><th>列</th><th>行</th><th>横mm</th><th>縦mm</th><th>区画</th><th>ms</th></tr></thead>
+      <tbody id="logBody"></tbody>
+    </table></div>
+    <textarea id="csvText" readonly hidden aria-label="CSVの内容"></textarea>
+  </section>
+
+  <section class="panel">
+    <details>
+      <summary>設定</summary>
+      <div class="fields">
+        <label>ドットの横の間隔（1列あたり mm）<input id="pitchCol" type="number" step="0.01" min="0.1" value="0.96"></label>
+        <label>ドットの縦の間隔（1行あたり mm）<input id="pitchRow" type="number" step="0.01" min="0.1" value="1.87"></label>
+        <label>カメラで読む範囲（画素）
+          <select id="cropSel"><option value="full" selected>画面全体（近くから撮るとき向き）</option><option value="560">中央 560（速い）</option><option value="720">中央 720</option><option value="960">中央 960</option></select>
+        </label>
+      </div>
+      <p class="muted">間隔の初期値は、布のスキャンを600dpiと仮定して測った値で、anoto_print.pdf の1・3ページ目も同じ大きさです。2ページ目（2倍）は 1.92 と 3.74 にすると mm の表示が合います。読み取りそのものは間隔の設定に関係なく動きます。</p>
+    </details>
+  </section>
+</div>
+
+<script type="text/plain" id="workerSrc">
+// ---- Anotoの読み取りの中身（画面に依存しない部分） ----
+// gray: Float32Array（0=黒, 1=白）、w, h: 大きさ
+// 位置は本来のAnotoの計算（6×6の符号を数列と中国剰余定理で解く）だけで求める。
+// 設計図・表・見本の画像は一切使わないので、Anotoの6×6符号ならどの模様でも読める。
+// 記号：0=上, 1=左, 2=右, 3=下
+const AnotoCore = (() => {
+  const U = 24;            // 補正後の画像で、格子1マス（経糸6本・6組）の画素数
+  const T = 6;             // 区画の大きさ（マス）
+
+  // ---------- FFT ----------
+  function fft1(re, im, n, inv) {
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = 2 * Math.PI / len * (inv ? 1 : -1);
+      const wr = Math.cos(ang), wi = Math.sin(ang);
+      for (let i = 0; i < n; i += len) {
+        let cr = 1, ci = 0;
+        for (let k = 0; k < len / 2; k++) {
+          const a = i + k, b = a + len / 2;
+          const xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+          re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+          const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+        }
+      }
+    }
+  }
+  function power2d(img, n) {           // img: n×n Float64Array → パワースペクトル
+    const re = Float64Array.from(img), im = new Float64Array(n * n);
+    const rr = new Float64Array(n), ri = new Float64Array(n);
+    for (let y = 0; y < n; y++) {
+      rr.set(re.subarray(y * n, y * n + n)); ri.fill(0);
+      fft1(rr, ri, n, false);
+      re.set(rr, y * n); im.set(ri, y * n);
+    }
+    for (let x = 0; x < n; x++) {
+      for (let y = 0; y < n; y++) { rr[y] = re[y * n + x]; ri[y] = im[y * n + x]; }
+      fft1(rr, ri, n, false);
+      for (let y = 0; y < n; y++) { re[y * n + x] = rr[y]; im[y * n + x] = ri[y]; }
+    }
+    const p = new Float64Array(n * n);
+    for (let i = 0; i < n * n; i++) p[i] = re[i] * re[i] + im[i] * im[i];
+    return p;
+  }
+
+  // ---------- 格子（ドットの並び）の向きと間隔 ----------
+  // 画像中央の side×side の範囲を 512×512 に縮めて周波数を調べる。戻り値は2本の格子ベクトル（元の画素、[y, x]）
+  function estimateLattice(gray, w, h, side) {
+    const n = 512, f = side / n;
+    const x0 = (w - side) / 2, y0 = (h - side) / 2;
+    const img = new Float64Array(n * n);
+    let mean = 0;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {   // 面積平均で縮小
+      let s = 0, c = 0;
+      const ys = Math.floor(y0 + y * f), ye = Math.max(ys + 1, Math.floor(y0 + (y + 1) * f));
+      const xs = Math.floor(x0 + x * f), xe = Math.max(xs + 1, Math.floor(x0 + (x + 1) * f));
+      for (let yy = ys; yy < ye; yy += Math.max(1, (ye - ys) >> 2)) for (let xx = xs; xx < xe; xx += Math.max(1, (xe - xs) >> 2)) {
+        if (yy >= 0 && yy < h && xx >= 0 && xx < w) { s += gray[yy * w + xx]; c++; }
+      }
+      const v = c ? s / c : 0.5; img[y * n + x] = v; mean += v;
+    }
+    mean /= n * n;
+    for (let y = 0; y < n; y++) {
+      const wy = 0.5 - 0.5 * Math.cos(2 * Math.PI * y / (n - 1));
+      for (let x = 0; x < n; x++) {
+        const wx = 0.5 - 0.5 * Math.cos(2 * Math.PI * x / (n - 1));
+        img[y * n + x] = (img[y * n + x] - mean) * wy * wx;
+      }
+    }
+    const P = power2d(img, n);
+    const fq = i => (i < n / 2 ? i : i - n) / n;
+    const cand = [];
+    for (let iy = 0; iy < n; iy++) for (let ix = 0; ix < n; ix++) {
+      const fy = fq(iy), fx = fq(ix);
+      if (!(fy > 0 || (fy === 0 && fx > 0))) continue;       // 半平面だけ
+      const r = Math.hypot(fy, fx);
+      if (r < 1 / 140 || r > 1 / 3.2) continue;
+      const v = P[iy * n + ix];
+      let isMax = true;
+      for (let dy = -1; dy <= 1 && isMax; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dy && !dx) continue;
+        if (P[((iy + dy + n) % n) * n + ((ix + dx + n) % n)] > v) { isMax = false; break; }
+      }
+      if (isMax) cand.push([v, iy, ix]);
+    }
+    cand.sort((a, b) => b[0] - a[0]);
+    const refine = (iy, ix) => {                              // 3×3 の重心で細かく
+      let sw = 0, sy = 0, sx = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const v = P[((iy + dy + n) % n) * n + ((ix + dx + n) % n)];
+        sw += v; sy += v * (fq((iy + n) % n) + dy / n); sx += v * (fq((ix + n) % n) + dx / n);
+      }
+      return [sy / sw, sx / sw];
+    };
+    if (!cand.length) return null;
+    const k1 = refine(cand[0][1], cand[0][2]);
+    let k2 = null;
+    for (const c of cand.slice(1, 60)) {
+      if (c[0] < 0.08 * cand[0][0]) break;
+      const k = refine(c[1], c[2]);
+      const cos = Math.abs(k[0] * k1[0] + k[1] * k1[1]) / Math.hypot(...k) / Math.hypot(...k1);
+      if (cos < Math.cos(25 * Math.PI / 180)) { k2 = k; break; }
+    }
+    if (!k2) return null;
+    // 倍音（本当の周波数の2倍）を拾っていたら、半分の周波数に強い山があるかを見て直す
+    const powerAt = k => {
+      const iy = Math.round(k[0] * n), ix = Math.round(k[1] * n);
+      let m = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) m = Math.max(m, P[((iy + dy) % n + n) % n * n + ((ix + dx) % n + n) % n]);
+      return m;
+    };
+    const fund = k => {
+      for (let t = 0; t < 2; t++) {
+        const h = [k[0] / 2, k[1] / 2];
+        if (Math.hypot(...h) < 1 / 140 || powerAt(h) < 0.2 * powerAt(k)) break;
+        k = refine(Math.round(h[0] * n), Math.round(h[1] * n));
+      }
+      return k;
+    };
+    const kk1 = fund(k1), kk2 = fund(k2);
+    k1.splice(0, 2, ...kk1); k2 = kk2;
+    // 実格子：K a = I（K の行が波数ベクトル）
+    const det = k1[0] * k2[1] - k1[1] * k2[0];
+    const a0 = [k2[1] / det * f, -k2[0] / det * f];          // [y, x]
+    const a1 = [-k1[1] / det * f, k1[0] / det * f];
+    return { a0, a1, short: Math.min(Math.hypot(...a0), Math.hypot(...a1)) / f };
+  }
+
+  // ---------- 格子に沿って画像を描き直す（1マス＝U画素の正方形に） ----------
+  function rectify(gray, w, h, a0, a1, maxCells) {
+    const l0 = Math.hypot(...a0), l1 = Math.hypot(...a1);
+    const fitCells = a => Math.floor(0.95 * Math.min(Math.abs(a[0]) > 1e-6 ? h / Math.abs(a[0]) : Infinity, Math.abs(a[1]) > 1e-6 ? w / Math.abs(a[1]) : Infinity));
+    const n0 = Math.max(6, Math.min(maxCells, fitCells(a0)));
+    const n1 = Math.max(6, Math.min(maxCells, fitCells(a1)));
+    const W = n0 * U, H = n1 * U;
+    const out = new Float32Array(W * H), valid = new Uint8Array(W * H);
+    const cy = h / 2, cx = w / 2;
+    for (let y = 0; y < H; y++) {
+      const v = (y + 0.5) / U - n1 / 2;
+      for (let x = 0; x < W; x++) {
+        const u = (x + 0.5) / U - n0 / 2;
+        const py = cy + u * a0[0] + v * a1[0], px = cx + u * a0[1] + v * a1[1];
+        const iy = Math.floor(py), ix = Math.floor(px);
+        if (iy < 0 || ix < 0 || iy >= h - 1 || ix >= w - 1) continue;
+        const fy = py - iy, fx = px - ix, i = iy * w + ix;
+        out[y * W + x] = (gray[i] * (1 - fx) + gray[i + 1] * fx) * (1 - fy) + (gray[i + w] * (1 - fx) + gray[i + w + 1] * fx) * fy;
+        valid[y * W + x] = 1;
+      }
+    }
+    return { img: out, valid, W, H, n0, n1 };
+  }
+
+  // 補正後の座標 (x, y) → 元の画像の座標 [px, py]
+  function toImage(R, a0, a1, w, h, x, y) {
+    const u = x / U - R.n0 / 2, v = y / U - R.n1 / 2;
+    return [w / 2 + u * a0[1] + v * a1[1], h / 2 + u * a0[0] + v * a1[0]];
+  }
+
+  // ---------- 小さな画像処理 ----------
+  function boxBlur(src, W, H, r) {
+    const tmp = new Float32Array(W * H), out = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) {
+      let s = 0; const row = y * W;
+      for (let x = -r; x <= r; x++) s += src[row + Math.min(W - 1, Math.max(0, x))];
+      for (let x = 0; x < W; x++) {
+        tmp[row + x] = s / (2 * r + 1);
+        s += src[row + Math.min(W - 1, x + r + 1)] - src[row + Math.max(0, x - r)];
+      }
+    }
+    for (let x = 0; x < W; x++) {
+      let s = 0;
+      for (let y = -r; y <= r; y++) s += tmp[Math.min(H - 1, Math.max(0, y)) * W + x];
+      for (let y = 0; y < H; y++) {
+        out[y * W + x] = s / (2 * r + 1);
+        s += tmp[Math.min(H - 1, y + r + 1) * W + x] - tmp[Math.max(0, y - r) * W + x];
+      }
+    }
+    return out;
+  }
+  function gauss(src, W, H, sigma) {
+    const r = Math.ceil(3 * sigma), k = [];
+    let ks = 0;
+    for (let i = -r; i <= r; i++) { const v = Math.exp(-i * i / (2 * sigma * sigma)); k.push(v); ks += v; }
+    for (let i = 0; i < k.length; i++) k[i] /= ks;
+    const tmp = new Float32Array(W * H), out = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let s = 0;
+      for (let i = -r; i <= r; i++) s += k[i + r] * src[y * W + Math.min(W - 1, Math.max(0, x + i))];
+      tmp[y * W + x] = s;
+    }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let s = 0;
+      for (let i = -r; i <= r; i++) s += k[i + r] * tmp[Math.min(H - 1, Math.max(0, y + i)) * W + x];
+      out[y * W + x] = s;
+    }
+    return out;
+  }
+
+  // ---------- ドットを見つける ----------
+  function findDots(R) {
+    const { img, valid, W, H } = R;
+    const vf = new Float32Array(W * H), xf = new Float32Array(W * H), xx = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i++) { vf[i] = valid[i]; xf[i] = valid[i] ? img[i] : 0; xx[i] = valid[i] ? img[i] * img[i] : 0; }
+    const r = U;                                              // 2マス四方で明るさとコントラストをそろえる
+    const bv = boxBlur(vf, W, H, r), bx = boxBlur(xf, W, H, r), bxx = boxBlur(xx, W, H, r);
+    const dark = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i++) {
+      if (!valid[i] || bv[i] < 0.5) continue;
+      const m = bx[i] / bv[i], sd = Math.sqrt(Math.max(1e-6, bxx[i] / bv[i] - m * m));
+      dark[i] = Math.max(0, Math.min(4, (m - img[i]) / (sd + 0.02)));
+    }
+    const sm = gauss(dark, W, H, 2.4);
+    const rad = 5, peaks = [];
+    for (let y = rad; y < H - rad; y++) for (let x = rad; x < W - rad; x++) {
+      const i = y * W + x, v = sm[i];
+      if (v <= 0.3 || !valid[i] || bv[i] < 0.9) continue;
+      let ok = true;
+      for (let dy = -rad; dy <= rad && ok; dy++) for (let dx = -rad; dx <= rad; dx++) {
+        if ((dy || dx) && sm[i + dy * W + dx] > v) { ok = false; break; }
+      }
+      if (ok) peaks.push([x, y, v]);
+    }
+    let nValid = 0;
+    for (let i = 0; i < W * H; i++) nValid += valid[i];
+    const expect = nValid / (U * U);
+    peaks.sort((a, b) => b[2] - a[2]);
+    return peaks.slice(0, Math.ceil(1.4 * expect));
+  }
+
+  // ---------- 区画ごとに格子を合わせ直して、ずれの向きを読む ----------
+  function readTiles(R, peaks, step, n = T) {
+    const T = n;
+    const tiles = [];
+    for (let tw = 0; tw + T <= R.n1; tw += step) for (let tu = 0; tu + T <= R.n0; tu += step) {
+      const sel = peaks.filter(p => {
+        const u = p[0] / U, v = p[1] / U;
+        return u >= tu - 1 && u < tu + T + 1 && v >= tw - 1 && v < tw + T + 1;
+      });
+      const area = (Math.min(tu + T + 1, R.n0) - Math.max(tu - 1, 0)) * (Math.min(tw + T + 1, R.n1) - Math.max(tw - 1, 0));
+      if (sel.length < 0.6 * area) continue;
+      let su = [0, 0], sv = [0, 0];
+      for (const p of sel) {
+        const a = 2 * Math.PI * p[0] / U, b = 2 * Math.PI * p[1] / U;
+        su[0] += p[2] * Math.cos(a); su[1] += p[2] * Math.sin(a);
+        sv[0] += p[2] * Math.cos(b); sv[1] += p[2] * Math.sin(b);
+      }
+      const phu = Math.atan2(su[1], su[0]) / (2 * Math.PI), phw = Math.atan2(sv[1], sv[0]) / (2 * Math.PI);
+      // 区画の中で格子を当てはめ直す（近くから・斜めから撮ると、区画の中でもマスの大きさが変わるため）
+      // 格子点の位置 = 原点 + 列番号×ベクトル1 + 行番号×ベクトル2 を最小二乗で求める
+      let G = { a: [phu, 1, 0], b: [phw, 0, 1] };            // u = a0 + a1*n1 + a2*n2,  v = b0 + b1*n1 + b2*n2
+      const index = (u, v) => {                               // 位置 → 一番近い格子点の番号
+        const du = u - G.a[0], dv = v - G.b[0], det = G.a[1] * G.b[2] - G.a[2] * G.b[1];
+        return [Math.round((du * G.b[2] - dv * G.a[2]) / det), Math.round((dv * G.a[1] - du * G.b[1]) / det)];
+      };
+      for (let it = 0; it < 2; it++) {
+        const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], ru = [0, 0, 0], rv = [0, 0, 0];
+        for (const p of sel) {
+          const u = p[0] / U, v = p[1] / U, [n1, n2] = index(u, v), f = [1, n1, n2];
+          for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) M[i][j] += f[i] * f[j]; ru[i] += f[i] * u; rv[i] += f[i] * v; }
+        }
+        const solve3 = (A, b) => {                            // 3×3 の連立方程式（クラメルの公式）
+          const d = (m) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+          const D = d(A); if (Math.abs(D) < 1e-9) return null;
+          return [0, 1, 2].map(k => d(A.map((row, i) => row.map((x, j) => j === k ? b[i] : x))) / D);
+        };
+        const a = solve3(M, ru), b = solve3(M, rv);
+        if (!a || !b || Math.abs(a[1] - 1) > 0.3 || Math.abs(b[2] - 1) > 0.3 || Math.abs(a[2]) > 0.3 || Math.abs(b[1]) > 0.3) break;
+        G = { a, b };
+      }
+      const cells = [];                                      // [行][列] = {ox, oy, v, x, y}
+      for (let r = 0; r < T; r++) cells.push(new Array(T).fill(null));
+      for (const p of sel) {
+        const u = p[0] / U, v = p[1] / U, [n1, n2] = index(u, v);
+        if (n1 < tu || n1 >= tu + T || n2 < tw || n2 >= tw + T) continue;
+        const gu = G.a[0] + G.a[1] * n1 + G.a[2] * n2, gv = G.b[0] + G.b[1] * n1 + G.b[2] * n2;
+        const c = cells[n2 - tw][n1 - tu];
+        if (!c || p[2] > c.v) cells[n2 - tw][n1 - tu] = { ox: (u - gu) / G.a[1] * 6, oy: (v - gv) / G.b[2] * 6, v: p[2], x: p[0], y: p[1] };
+      }
+      let filled = 0;
+      for (const row of cells) for (const c of row) if (c) {
+        const m = Math.max(Math.abs(c.ox), Math.abs(c.oy));
+        c.ok = m > 0.35 && m < 1.9;
+        c.dir = Math.abs(c.ox) >= Math.abs(c.oy) ? (c.ox < 0 ? 'x-' : 'x+') : (c.oy < 0 ? 'y-' : 'y+');
+        if (c.ok) filled++;
+      }
+      if (filled >= Math.ceil(0.67 * T * T)) tiles.push({ tu, tw, phu, phw, cells, n: T });
+    }
+    return tiles;
+  }
+
+  // 補正後の向き（x±, y±）→ Anotoの記号。swap: 画像の横と縦が入れ替わっている、s1/s2: 横・縦の向きの反転
+  const SYM = { 'de-1': 1, 'de1': 2, 'dp-1': 0, 'dp1': 3 };
+  function symbolOf(dir, swap, s1, s2) {
+    const axis = dir[0], sign = dir[1] === '-' ? -1 : 1;
+    const isEnds = swap ? axis === 'y' : axis === 'x';
+    return isEnds ? SYM['de' + (sign * s1)] : SYM['dp' + (sign * s2)];
+  }
+  // 区画をAnotoの向きにそろえた n×n の記号にする（-1 は読めなかった所）
+  function orient(tile, swap, s1, s2) {
+    const T = tile.n;
+    const g = new Int8Array(T * T).fill(-1);
+    for (let r = 0; r < T; r++) for (let c = 0; c < T; c++) {
+      const cell = tile.cells[r][c];
+      if (!cell || !cell.ok) continue;
+      let e = swap ? r : c, p = swap ? c : r;                // 横（列）の番号 e、縦（行）の番号 p
+      if (s1 < 0) e = T - 1 - e;
+      if (s2 < 0) p = T - 1 - p;
+      g[p * T + e] = symbolOf(cell.dir, swap, s1, s2);
+    }
+    return g;
+  }
+
+
+
+  // ---------- 本来のAnotoの計算（6×6符号。py-microdots の anoto_6x6_a4_fixed と同じ数列） ----------
+  // 数列はAnotoの公開特許にあるもの。ドットの向きとビット：上=00, 左=10, 右=01, 下=11（1ビット目＝横の位置用、2ビット目＝縦の位置用）
+  const MNS = "000000100111110100100001110111001010100010110110011010111100011".split("").map(Number);
+  const SNS = ["00000100002010010100200011000120010200202011010110201201012021001110111102101021100121011200021020211100212011120200112100022010220012202022101212102121102212120220222011221101222212002211212210222220212221112112012212201211112220021122", "00000100002010010101100011110011010020001201012100021110111021001212101020110200102120002200112020020201200221100210112102022100222101220021221111120012212011121120121112202201122221212201222020211221022021021102222010221222112120222", "0000010011000111100101011011101", "0000222202221022200221202211022100220002122021210212002112021110211002100020220202102020020100200001222012210122001212012110121001200011220112101120011120111122221222112211121221212112111110111001100010220102101020010120201201011020110101001"].map(t => t.split("").map(Number));
+  const SNSL = SNS.map(a => a.length);
+  const RADIX = [3, 3, 2, 3];
+  const BIT0 = [0, 1, 0, 1], BIT1 = [0, 0, 1, 1];          // 記号（0=上,1=左,2=右,3=下）→ ビット
+  function modInv(a, m) {
+    let [g, x, y0, x1] = [m, 0, a % m, 1];
+    while (y0) { const q = Math.floor(g / y0); [g, y0] = [y0, g - q * y0]; [x, x1] = [x1, x - q * x1]; }
+    return ((x % m) + m) % m;
+  }
+  const CRT_P = SNSL.reduce((a, b) => a * b, 1);
+  const CRT_C = SNSL.map(m => { const M = CRT_P / m; return M * modInv(M % m, m); });
+  function crt(rem) {
+    let x = 0;
+    for (let i = 0; i < 4; i++) x = (x + (rem[i] * CRT_C[i]) % CRT_P) % CRT_P;
+    return x;
+  }
+  // 周期 L の数列 seq の中で、vals（-1 は不明）が一番よく合う位置。一番と二番の食い違いの数も返す
+  function bestShift(vals, seq) {
+    const L = seq.length;
+    let best = Infinity, second = Infinity, at = -1, known = 0;
+    for (const v of vals) if (v >= 0) known++;
+    for (let s = 0; s < L; s++) {
+      let m = 0;
+      for (let k = 0; k < vals.length && m < second; k++) if (vals[k] >= 0 && vals[k] !== seq[(s + k) % L]) m++;
+      if (m < best) { second = best; best = m; at = s; } else if (m < second) second = m;
+    }
+    return { at, best, second, known };
+  }
+  // 線（列または行）のビットが主数列のどこに合うか：食い違いが少ない順の候補
+  function lineCands(vals, maxMis) {
+    const out = [];
+    let known = 0;
+    for (const v of vals) if (v >= 0) known++;
+    for (let s = 0; s < 63; s++) {
+      let m = 0;
+      for (let k = 0; k < vals.length && m <= maxMis; k++) if (vals[k] >= 0 && vals[k] !== MNS[(s + k) % 63]) m++;
+      if (m <= maxMis) out.push([s, m]);
+    }
+    out.sort((x, y) => x[1] - y[1]);
+    return { known, out };
+  }
+  // 線ごとの位置 locs（-1 は不明）から、副数列と中国剰余定理で座標を出す
+  function solveLocs(locs) {
+    const n = locs.length, streams = [[], [], [], []];
+    let cost = 0, checks = 0;
+    for (let j = 0; j + 1 < n; j++) {
+      let v = -1;
+      if (locs[j] >= 0 && locs[j + 1] >= 0) {
+        const d = (locs[j + 1] - locs[j] + 63) % 63;
+        if (d >= 5 && d <= 58) v = d - 5; else cost += 2;
+      }
+      for (let i = 0; i < 4; i++) {
+        if (v < 0) { streams[i].push(-1); continue; }
+        streams[i].push(v % RADIX[i]); v = Math.floor(v / RADIX[i]);
+      }
+    }
+    const rem = [];
+    for (let i = 0; i < 4; i++) {
+      const b = bestShift(streams[i], SNS[i]);
+      checks += b.known;
+      if (!(b.known >= 5 && b.best < b.second && b.best <= (b.known >= 7 ? 1 : 0))) return { ok: false, cost: cost + 10, checks };
+      rem.push(b.at); cost += b.best;
+    }
+    return { ok: true, pos: crt(rem), cost, checks };
+  }
+  // 1方向の位置：lines[j] は j 本目の線（横の位置なら列）に並ぶビット。
+  // まず各線の一番よく合う位置で計算し、だめなら「1本だけ読み間違えた」として、その線の別の候補も試す
+  function decodeAxis(lines, repair) {
+    const n = lines.length, C = lines.map(v => lineCands(v, 2));
+    const locs = [];
+    let lineCost = 0, checks = 0;
+    for (const c of C) {
+      checks += c.known;
+      const ok = c.known >= 5 && c.out.length && c.out[0][1] <= (c.known >= 8 ? 1 : 0) && !(c.out.length > 1 && c.out[1][1] === c.out[0][1]);
+      if (ok) { locs.push(c.out[0][0]); lineCost += c.out[0][1]; } else { locs.push(-1); lineCost += 3; }
+    }
+    let best = solveLocs(locs);
+    best.cost += lineCost; best.checks += checks;
+    if ((best.ok && best.cost === 0) || !repair) return best;
+    for (let j = 0; j < n; j++) {
+      if (C[j].known < 5) continue;
+      const base = lineCost - (locs[j] >= 0 ? C[j].out[0][1] : 3);
+      for (const [sft, m] of C[j].out.slice(0, 6)) {
+        if (sft === locs[j]) continue;
+        const l2 = locs.slice(); l2[j] = sft;
+        const r = solveLocs(l2);
+        if (!r.ok) continue;
+        r.cost += base + m + 1; r.checks += checks;
+        if (!best.ok || r.cost < best.cost) best = r;
+      }
+    }
+    return best;
+  }
+  // Anotoの向きにそろえた n×n の記号 g から、左上のマスのAnoto座標 (X, Y) を求める
+  function decodeGrid(g, n, repair = true) {
+    const cols = [], rows = [];
+    for (let e = 0; e < n; e++) { const v = []; for (let p = 0; p < n; p++) { const s = g[p * n + e]; v.push(s < 0 ? -1 : BIT0[s]); } cols.push(v); }
+    for (let p = 0; p < n; p++) { const v = []; for (let e = 0; e < n; e++) { const s = g[p * n + e]; v.push(s < 0 ? -1 : BIT1[s]); } rows.push(v); }
+    const ax = decodeAxis(cols, repair), ay = decodeAxis(rows, repair);
+    const cost = ax.cost + ay.cost, checks = ax.checks + ay.checks;
+    return { ok: ax.ok && ay.ok, X: ax.pos, Y: ay.pos, cost, rate: checks ? cost / checks : 1 };
+  }
+  // 区画ごとに計算し、区画どうしで矛盾しない答えを多数決で選ぶ。
+  // 6×6 の区画は向き（回転・裏返し）を決められない（どの向きでも何かの座標が出てしまう）ので、
+  // 区画ごとに向きを決めず、全部の向きの答えを候補にして「複数の区画で座標がそろう向き」を選ぶ
+  function decodeCalc(tiles, variants) {
+    const cands = [];                                      // {tile, r（X, Y, cost, 向き, Kc, Kr）}
+    const add = (tile, r, v) => {
+      const n = tile.n, te = v.swap ? tile.tw : tile.tu, tp = v.swap ? tile.tu : tile.tw;
+      const c = { ...r, ...v };
+      c.Kc = v.s1 > 0 ? r.X - te : r.X + (n - 1) + te;
+      c.Kr = v.s2 > 0 ? r.Y - tp : r.Y + (n - 1) + tp;
+      cands.push({ tile, c });
+    };
+    for (const tile of tiles) {
+      const n = tile.n, tried = [];
+      let zero = false;
+      for (const v of variants) {
+        const g = orient(tile, v.swap, v.s1, v.s2);
+        const r = decodeGrid(g, n, false);
+        tried.push({ v, g, r });
+        if (r.ok && r.rate <= 0.12) { add(tile, r, v); if (r.cost === 0) zero = true; }
+      }
+      if (!zero && n >= 8) {                               // 6×6 では直す余地がない（直すと間違った位置になりやすい）
+        tried.sort((x, y) => x.r.cost - y.r.cost);
+        for (const t of tried.slice(0, 2)) {
+          const r = decodeGrid(t.g, n, true);
+          if (r.ok && r.rate <= 0.12) add(tile, r, t.v);
+        }
+      }
+    }
+    const same = (A, B) => A.swap === B.swap && A.s1 === B.s1 && A.s2 === B.s2 && Math.abs(A.Kc - B.Kc) <= 1 && Math.abs(A.Kr - B.Kr) <= 1;
+    let key = null, bestN = 0, bestCost = Infinity;
+    for (const a of cands) {
+      const seen = new Set();
+      let c = 0;
+      for (const b of cands) if (!seen.has(b.tile) && same(a.c, b.c)) { seen.add(b.tile); c += b.c.cost; }
+      if (seen.size > bestN || (seen.size === bestN && c < bestCost)) { bestN = seen.size; bestCost = c; key = a.c; }
+    }
+    const single = tiles.length && tiles[0].n >= 8 && key && key.cost === 0;   // 6×6 は誤りに気づけないので1区画だけでは決めない
+    if (!key || !(bestN >= 2 || (bestN === 1 && single))) return { ok: false, nTiles: tiles.length, agree: bestN };
+    const good = [];
+    for (const tile of tiles) {
+      const m = cands.filter(x => x.tile === tile && same(key, x.c)).sort((x, y) => x.c.cost - y.c.cost)[0];
+      tile.calc = m ? m.c : null;
+      if (m) good.push(tile);
+    }
+    return { ok: true, key, good, nTiles: tiles.length, agree: good.length };
+  }
+
+  // ---------- 1枚の画像を読む ----------
+  // opts: { lock: {swap,s1,s2}|null（前の画像の向き）, maxCells, calcSize }
+  function decode(gray, w, h, opts = {}) {
+    const t0 = Date.now();
+    let side = Math.min(w, h), lat = null;
+    for (let k = 0; k < 3; k++) {                            // 縮めすぎて格子がつぶれたら範囲を狭める
+      lat = estimateLattice(gray, w, h, side);
+      if (!lat) break;
+      if (lat.short >= 5 || side <= 600) break;
+      side = Math.max(600, side / 2);
+    }
+    if (!lat) return { ok: false, reason: 'lattice', ms: Date.now() - t0 };
+    const R = rectify(gray, w, h, lat.a0, lat.a1, opts.maxCells || 30);
+    const peaks = findDots(R);
+    const small = Math.min(R.n0, R.n1) < 12;                 // 近くから撮って、写っているマスが少ない
+    const variants = [];
+    for (const swap of [false, true]) for (const s1 of [1, -1]) for (const s2 of [1, -1]) variants.push({ swap, s1, s2 });
+    const useVar = opts.lock ? variants.filter(v => v.swap === opts.lock.swap && v.s1 === opts.lock.s1 && v.s2 === opts.lock.s2) : variants;
+    // 区画を重ねて読み、区画ごとにAnotoの計算をして、座標がそろう答えを選ぶ
+    const CN = opts.calcSize || (small ? 6 : Math.min(R.n0, R.n1) >= 14 ? 10 : 8);
+    const tiles = readTiles(R, peaks, small ? 1 : Math.max(2, CN >> 1), CN);
+    let calc = decodeCalc(tiles, useVar);
+    if (!calc.ok && opts.lock) calc = decodeCalc(tiles, variants);
+    const res = { ok: false, lat, R, peaks, tiles, nTiles: tiles.length, agree: calc.agree || 0, ms: 0 };
+    if (!calc.ok) { res.reason = 'match'; res.ms = Date.now() - t0; return res; }
+    // 画像の中心に一番近い区画の格子で、中心の位置を求める
+    const cu = R.n0 / 2, cw = R.n1 / 2;
+    let near = calc.good[0], nd = Infinity;
+    for (const t of calc.good) { const k = Math.hypot(t.tu + t.n / 2 - cu, t.tw + t.n / 2 - cw); if (k < nd) { nd = k; near = t; } }
+    const m = near.calc;
+    const at = (u, wv) => {                                  // 補正後のマス座標 → Anotoの (列, 行)
+      const uu = u - near.phu, ww = wv - near.phw;
+      const e = m.swap ? ww : uu, p = m.swap ? uu : ww;
+      return { col: m.s1 * e + m.Kc, row: m.s2 * p + m.Kr };
+    };
+    Object.assign(res, { ok: true, good: calc.good, center: at(cu, cw), at, variant: { swap: m.swap, s1: m.s1, s2: m.s2 }, ms: Date.now() - t0 });
+    return res;
+  }
+
+  return { decode, toImage, decodeGrid, U };
+})();
+if (typeof module !== 'undefined') module.exports = AnotoCore;
+
+self.onmessage = (ev) => {
+  const d = ev.data;
+  const gray = new Float32Array(d.buf);
+  let r;
+  try { r = AnotoCore.decode(gray, d.w, d.h, d.opts || {}); }
+  catch (e) { postMessage({ id: d.id, ok: false, reason: 'error', message: String(e) }); return; }
+  const out = { id: d.id, ok: r.ok, reason: r.reason, ms: r.ms, nTiles: r.nTiles || 0, agree: r.agree || 0, dots: [] };
+  if (r.R && r.lat) {                                  // 見つけたドット：座標がそろった区画のものを緑、それ以外を灰色
+    const seen = new Map();
+    for (const t of r.tiles) {
+      const good = r.ok && r.good.includes(t);
+      for (const row of t.cells) for (const c of row) {
+        if (!c || !c.ok) continue;
+        const k = c.x + "," + c.y;
+        if (seen.has(k) && (seen.get(k) || !good)) continue;
+        seen.set(k, good);
+      }
+    }
+    for (const [k, good] of seen) {
+      const [x, y] = k.split(",").map(Number);
+      const p = AnotoCore.toImage(r.R, r.lat.a0, r.lat.a1, d.w, d.h, x, y);
+      out.dots.push([p[0], p[1], good ? 1 : 0]);
+    }
+    out.lattice = [Math.hypot(...r.lat.a0), Math.hypot(...r.lat.a1)];
+  }
+  if (r.ok) {
+    out.center = r.center; out.variant = r.variant;
+    out.corners = [[0, 0], [r.R.n0, 0], [r.R.n0, r.R.n1], [0, r.R.n1]].map(([u, v]) => r.at(u, v));
+  }
+  postMessage(out);
+};
+</script>
+
+<script>
+(() => {
+  "use strict";
+  const MAP_ROWS = 36, MAP_COLS = 230;      // 地図に描く範囲（anoto_print.pdf と布の模様の大きさ）
+  const $ = id => document.getElementById(id);
+  const view = $("view"), vctx = view.getContext("2d");
+  const map = $("map"), mctx = map.getContext("2d");
+  const chip = $("chip"), source = $("source");
+
+  // ---------- 読み取り（Web Worker） ----------
+  let worker = null, busy = false, jobId = 0;
+  try {
+    const blob = new Blob([$("workerSrc").textContent], { type: "text/javascript" });
+    worker = new Worker(URL.createObjectURL(blob));
+    worker.onmessage = ev => { busy = false; onResult(ev.data); };
+    worker.onerror = () => { busy = false; setChip("ng", "読み取り処理でエラーが起きました"); };
+  } catch (e) {
+    setChip("ng", "このブラウザでは読み取り処理を動かせません");
+  }
+
+  let mode = "idle";            // idle | photo | live
+  let still = null;              // 写真の画像（canvas）
+  let last = null;               // 直前の結果
+  let lock = null, fails = 0;
+  const trail = [];
+
+  function toGray(ctx, w, h) {
+    const d = ctx.getImageData(0, 0, w, h).data;
+    const g = new Float32Array(w * h);
+    for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+    return g;
+  }
+  function submit(ctx, w, h, opts) {
+    if (!worker) return false;
+    const g = toGray(ctx, w, h);
+    busy = true; jobId++;
+    worker.postMessage({ id: jobId, buf: g.buffer, w, h, opts }, [g.buffer]);
+    return true;
+  }
+
+  // ---------- 表示 ----------
+  function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+  function setChip(state, text) { chip.dataset.state = state; chip.textContent = text; }
+
+  let fit = { s: 1, ox: 0, oy: 0, w: 1, h: 1 };       // 読み取る画像 → ファインダーの変換
+  function setFit(w, h) {
+    const s = Math.min(view.width / w, view.height / h);
+    fit = { s, ox: (view.width - w * s) / 2, oy: (view.height - h * s) / 2, w, h };
+  }
+  function drawOverlay(r) {
+    if (!r) return;
+    const s = fit.s;
+    const ok = cssVar("--ok"), ng = cssVar("--ng");
+    for (const [x, y, st] of r.dots || []) {
+      vctx.beginPath();
+      vctx.arc(fit.ox + x * s, fit.oy + y * s, Math.max(3, 0.012 * view.width), 0, Math.PI * 2);
+      vctx.lineWidth = Math.max(1.5, view.width / 400);
+      vctx.strokeStyle = st > 0 ? ok : st < 0 ? ng : "rgba(120,130,160,0.75)";
+      vctx.stroke();
+    }
+    const cx = fit.ox + fit.w * s / 2, cy = fit.oy + fit.h * s / 2, L = view.width * 0.04;   // 十字＝読み取った位置（画像の中心）
+    vctx.strokeStyle = "rgba(232,235,245,0.9)"; vctx.lineWidth = Math.max(1.5, view.width / 380);
+    vctx.beginPath(); vctx.moveTo(cx - L, cy); vctx.lineTo(cx + L, cy); vctx.moveTo(cx, cy - L); vctx.lineTo(cx, cy + L); vctx.stroke();
+  }
+
+  function drawStill() {
+    if (!still) return;
+    vctx.clearRect(0, 0, view.width, view.height);
+    setFit(still.width, still.height);
+    vctx.drawImage(still, fit.ox, fit.oy, still.width * fit.s, still.height * fit.s);
+    drawOverlay(last);
+  }
+
+  function drawMap() {
+    const W = map.width, H = map.height, top = 8, bottom = 28;
+    const sx = W / MAP_COLS, sy = (H - top - bottom) / MAP_ROWS;
+    mctx.clearRect(0, 0, W, H);
+    mctx.fillStyle = cssVar("--bg"); mctx.fillRect(0, top, W, H - top - bottom);
+    mctx.fillStyle = cssVar("--line");                         // 10列・5行ごとの薄い目盛り
+    for (let c = 10; c < MAP_COLS; c += 10) mctx.fillRect(c * sx, top, 1, H - top - bottom);
+    for (let r = 5; r < MAP_ROWS; r += 5) mctx.fillRect(0, top + r * sy, W, 1);
+    mctx.strokeStyle = cssVar("--line"); mctx.lineWidth = 1; mctx.strokeRect(0.5, top + 0.5, W - 1, H - top - bottom - 1);
+    mctx.fillStyle = cssVar("--muted"); mctx.font = `20px ${cssVar("--font-mono")}`; mctx.textBaseline = "top";
+    for (let c = 0; c <= MAP_COLS; c += 50) { mctx.fillRect(c * sx, H - bottom, 1, 6); mctx.fillText(String(c), Math.min(W - 40, c * sx + 3), H - bottom + 6); }
+    // 通った跡
+    mctx.fillStyle = cssVar("--accent");
+    for (const p of trail) { mctx.globalAlpha = 0.35; mctx.fillRect(p.col * sx - 2, top + p.row * sy - 2, 4, 4); }
+    mctx.globalAlpha = 1;
+    if (last && last.ok) {
+      const pts = last.corners.map(q => [q.col * sx, top + q.row * sy]);
+      mctx.strokeStyle = cssVar("--accent"); mctx.lineWidth = 2; mctx.beginPath();
+      pts.forEach((p, i) => i ? mctx.lineTo(p[0], p[1]) : mctx.moveTo(p[0], p[1])); mctx.closePath(); mctx.stroke();
+      const x = last.center.col * sx, y = top + last.center.row * sy;
+      if (last.center.col < -5 || last.center.col > MAP_COLS + 5 || last.center.row < -5 || last.center.row > MAP_ROWS + 5) return;
+      mctx.strokeStyle = cssVar("--ng"); mctx.lineWidth = 3; mctx.beginPath();
+      mctx.moveTo(x - 14, y); mctx.lineTo(x + 14, y); mctx.moveTo(x, y - 14); mctx.lineTo(x, y + 14); mctx.stroke();
+    }
+  }
+
+  function num(v, d) { return Number.isFinite(v) ? v.toFixed(d) : "–"; }
+  function onResult(r) {
+    last = r;
+    $("vTiles").innerHTML = r.nTiles ? `${r.agree}<span class="u">/${r.nTiles}</span>` : "–";
+    $("vMs").innerHTML = `${r.ms || 0}<span class="u">ms</span>`;
+    if (r.ok) {
+      const pc = parseFloat($("pitchCol").value) || 0.96, pr = parseFloat($("pitchRow").value) || 1.87;
+      $("vPos").innerHTML = `<span class="n">${num(r.center.col, 1)}<span class="u">列</span></span> <span class="n">${num(r.center.row, 1)}<span class="u">行</span></span>`;
+      $("vMm").innerHTML = `<span class="n">${num(r.center.col * pc, 1)}<span class="u">mm横</span></span> <span class="n">${num(r.center.row * pr, 1)}<span class="u">mm縦</span></span>`;
+      setChip("ok", "位置が分かりました");
+      trail.push({ col: r.center.col, row: r.center.row }); if (trail.length > 200) trail.shift();
+      lock = r.variant; fails = 0;
+      if (recording) addLog(r, pc, pr);
+    } else {
+      fails++;
+      if (fails >= 3) lock = null;
+      setChip("ng", r.reason === "lattice" ? "ドットの並びが見つかりません" : "位置が決まりません");
+      $("vPos").textContent = "–"; $("vMm").textContent = "–";
+    }
+    if (mode !== "live") drawStill();
+    drawMap();
+  }
+
+  // ---------- 写真 ----------
+  function loadStill(img, label) {
+    stopLive();
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const W = Math.max(1, Math.round(img.width * k)), H = Math.max(1, Math.round(img.height * k));
+    const c = document.createElement("canvas");
+    c.width = W; c.height = H;
+    const cx = c.getContext("2d", { willReadFrequently: true });
+    cx.drawImage(img, 0, 0, W, H);
+    still = c; last = null; lock = null;
+    drawStill();
+    source.textContent = label;
+    setChip("", "読み取り中…");
+    submit(cx, W, H, {});
+  }
+  // 何も読んでいない状態（ページを開いたとき・カメラを止めたとき）
+  function showIdle() {
+    mode = "idle"; still = null; last = null; lock = null;
+    vctx.clearRect(0, 0, view.width, view.height);
+    source.textContent = "";
+    setChip("", "カメラか写真で読み取ってください");
+    ["vPos", "vMm", "vTiles", "vMs"].forEach(id => { $(id).textContent = "–"; });
+    drawMap();
+  }
+  $("photoInput").addEventListener("change", ev => {
+    const f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    const url = URL.createObjectURL(f);
+    const img = new Image();
+    img.onload = () => { mode = "photo"; loadStill(img, `写真：${img.width}×${img.height}画素の全体を読み取り`); URL.revokeObjectURL(url); };
+    img.onerror = () => { setChip("ng", "この画像は開けませんでした"); URL.revokeObjectURL(url); };
+    img.src = url;
+    ev.target.value = "";
+  });
+
+  // ---------- カメラ ----------
+  const video = document.createElement("video");
+  video.setAttribute("playsinline", ""); video.muted = true; video.autoplay = true;
+  let stream = null, rafId = 0, torchOn = false;
+  const grab = document.createElement("canvas");
+  const gctx = grab.getContext("2d", { willReadFrequently: true });
+
+  function stopLive() {
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    $("zoomBox").hidden = true; zoomHW = null; zoomDigital = 1;
+    view.parentElement.classList.remove("live");
+    cancelAnimationFrame(rafId);
+    $("camBtn").textContent = "カメラで読む";
+    $("torchBtn").hidden = true;
+  }
+  async function startLive() {
+    const notice = $("camNotice");
+    notice.hidden = true;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { showCamHelp(); return; }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    } catch (e) { showCamHelp(e && e.name); return; }
+    video.srcObject = stream;
+    try { await video.play(); } catch (e) { /* iOSでは自動で始まる */ }
+    const track = stream.getVideoTracks()[0];
+    try { await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch (e) { /* 対応していない機種 */ }
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    $("torchBtn").hidden = !caps.torch;
+    await setupZoom(track, caps);
+    mode = "live"; still = null; last = null; lock = null;
+    $("camBtn").textContent = "カメラを止める";
+    source.textContent = $("cropSel").value === "full" ? "カメラ：画面全体を読み取り" : "カメラ：画面の中央の正方形を読み取り";
+    setChip("", "読み取り中…");
+    loop();
+  }
+  function showCamHelp(name) {
+    const n = $("camNotice");
+    n.hidden = false;
+    n.textContent = "この画面ではカメラの映像を直接使えません。「写真で読む」で撮った写真を読み取るか、このページのHTMLをHTTPSのサイト（GitHub Pagesなど）に置いてスマホのブラウザで開くと、カメラでリアルタイムに読めます。" + (name ? `（${name}）` : "");
+  }
+  function loop() {
+    if (!stream) return;
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (vw && vh) {
+      let sx, sy, sw, sh, W, H;
+      const z = zoomHW ? 1 : zoomDigital;                   // 画面の拡大：映像の中央を切り出す
+      if ($("cropSel").value === "full") {                  // 画面全体（長い辺を1280画素までに縮める）
+        sw = vw / z; sh = vh / z; sx = (vw - sw) / 2; sy = (vh - sh) / 2;
+        const k = Math.min(1, 1280 / Math.max(sw, sh));
+        W = Math.round(sw * k); H = Math.round(sh * k);
+      } else {                                              // 中央の正方形
+        const C = Math.min(parseInt($("cropSel").value, 10) || 720, vw / z, vh / z);
+        sx = (vw - C) / 2; sy = (vh - C) / 2; sw = sh = C; W = H = Math.round(C);
+      }
+      vctx.clearRect(0, 0, view.width, view.height);
+      setFit(W, H);
+      vctx.drawImage(video, sx, sy, sw, sh, fit.ox, fit.oy, W * fit.s, H * fit.s);
+      if (last) drawOverlay(last);
+      if (!busy) {
+        if (grab.width !== W || grab.height !== H) { grab.width = W; grab.height = H; }
+        gctx.drawImage(video, sx, sy, sw, sh, 0, 0, W, H);
+        submit(gctx, W, H, { lock, maxCells: 30 });
+        pendingW = W;
+      }
+    }
+    rafId = requestAnimationFrame(loop);
+  }
+  let pendingW = 0;
+  const baseOnResult = onResult;
+  worker && (worker.onmessage = ev => { busy = false; if (mode === "live") ev.data.w = pendingW; baseOnResult(ev.data); });
+
+  // ---------- ズーム ----------
+  // カメラ自体のズーム（対応している機種：多くの Android の Chrome）を使い、ない機種では映像の中央を切り出して拡大する
+  let zoomHW = null, zoomDigital = 1;
+  async function setupZoom(track, caps) {
+    const r = $("zoomRange");
+    if (caps.zoom && caps.zoom.max > caps.zoom.min) {
+      zoomHW = { track, min: caps.zoom.min, max: caps.zoom.max };
+      r.min = caps.zoom.min; r.max = caps.zoom.max; r.step = caps.zoom.step || 0.1;
+      r.value = (track.getSettings && track.getSettings().zoom) || caps.zoom.min;
+    } else {
+      zoomHW = null; zoomDigital = 1;
+      r.min = 1; r.max = 4; r.step = 0.1; r.value = 1;
+      // 画面の拡大で細かく読めるように、できれば高い解像度にする（できなければそのまま）
+      try { await track.applyConstraints({ width: { ideal: 3840 }, height: { ideal: 2160 } }); } catch (e) { /* 対応していない機種 */ }
+    }
+    $("zoomBox").hidden = false;
+    view.parentElement.classList.add("live");
+    showZoom();
+  }
+  function showZoom() {
+    const v = parseFloat($("zoomRange").value) || 1;
+    $("zoomVal").textContent = zoomHW ? `${v.toFixed(1)}×` : `${v.toFixed(1)}×（拡大表示）`;
+  }
+  let zoomBusy = false, zoomWant = null;
+  async function setZoom(v) {
+    const r = $("zoomRange"), lo = parseFloat(r.min), hi = parseFloat(r.max);
+    v = Math.min(hi, Math.max(lo, v));
+    r.value = v; showZoom(); lock = null;
+    if (!zoomHW) { zoomDigital = v; return; }
+    zoomWant = v;                                          // 動かしている間は最後の値だけを伝える
+    if (zoomBusy) return;
+    zoomBusy = true;
+    while (zoomWant !== null) {
+      const w = zoomWant; zoomWant = null;
+      try { await zoomHW.track.applyConstraints({ advanced: [{ zoom: w }] }); } catch (e) { /* 伝えられなかった */ }
+    }
+    zoomBusy = false;
+  }
+  $("zoomRange").addEventListener("input", () => setZoom(parseFloat($("zoomRange").value)));
+  $("zoomIn").addEventListener("click", () => setZoom((parseFloat($("zoomRange").value) || 1) * 1.25));
+  $("zoomOut").addEventListener("click", () => setZoom((parseFloat($("zoomRange").value) || 1) / 1.25));
+  // ファインダーを2本の指でつまんで拡大・縮小
+  const pts = new Map();
+  let pinch = null;
+  view.addEventListener("pointerdown", e => {
+    if (!stream) return;
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: parseFloat($("zoomRange").value) || 1 }; }
+  });
+  view.addEventListener("pointermove", e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch.d > 10) setZoom(pinch.z * d / pinch.d); }
+  });
+  const endPt = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; };
+  ["pointerup", "pointercancel", "pointerleave"].forEach(t => view.addEventListener(t, endPt));
+
+  $("camBtn").addEventListener("click", () => { if (stream) { stopLive(); showIdle(); } else startLive(); });
+  $("torchBtn").addEventListener("click", async () => {
+    if (!stream) return;
+    torchOn = !torchOn;
+    try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: torchOn }] }); }
+    catch (e) { torchOn = false; }
+    $("torchBtn").textContent = torchOn ? "ライトを消す" : "ライト";
+  });
+
+  // ---------- 記録 ----------
+  let recording = false;
+  const log = [];
+  function addLog(r, pc, pr) {
+    const t = new Date();
+    const row = {
+      time: t.toISOString(), mode, col: r.center.col, row: r.center.row, xmm: r.center.col * pc, ymm: r.center.row * pr,
+      agree: r.agree, ntiles: r.nTiles, ms: r.ms, a0: r.lattice ? r.lattice[0] : NaN, a1: r.lattice ? r.lattice[1] : NaN,
+    };
+    log.push(row);
+    const tr = document.createElement("tr");
+    [t.toLocaleTimeString(), num(row.col, 1), num(row.row, 1), num(row.xmm, 1), num(row.ymm, 1), `${row.agree}/${row.ntiles}`, String(row.ms)]
+      .forEach(v => { const td = document.createElement("td"); td.textContent = v; tr.appendChild(td); });
+    $("logBody").prepend(tr);
+    while ($("logBody").children.length > 30) $("logBody").lastChild.remove();
+    $("logInfo").textContent = `${log.length} 行を記録しました。`;
+  }
+  $("recBtn").addEventListener("click", () => {
+    recording = !recording;
+    $("recBtn").textContent = recording ? "記録を止める" : "記録を始める";
+    $("recBtn").classList.toggle("primary", recording);
+    if (recording && last && last.ok && mode !== "live") addLog(last, parseFloat($("pitchCol").value) || 0.96, parseFloat($("pitchRow").value) || 1.87);
+  });
+  $("clearBtn").addEventListener("click", () => {
+    log.length = 0; $("logBody").textContent = ""; $("csvText").hidden = true;
+    $("logInfo").textContent = "記録を消しました。";
+  });
+  function csv() {
+    const head = "時刻,モード,列,行,横mm,縦mm,座標がそろった区画,区画,処理ms,格子1(px),格子2(px)";
+    return [head, ...log.map(r => [r.time, r.mode, r.col.toFixed(2), r.row.toFixed(2), r.xmm.toFixed(2), r.ymm.toFixed(2),
+      r.agree, r.ntiles, r.ms, num(r.a0, 2), num(r.a1, 2)].join(","))].join("\n");
+  }
+  $("csvBtn").addEventListener("click", async () => {
+    if (!log.length) { $("logInfo").textContent = "まだ記録がありません。「記録を始める」を押してから読み取ってください。"; return; }
+    const text = csv(), name = `anoto_log_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.csv`;
+    const dl = window.claude && window.claude.use ? await window.claude.use("downloads").catch(() => null) : null;
+    if (dl) {
+      try { await dl.save({ filename: name, data: text }); $("logInfo").textContent = "CSVを保存しました。"; return; }
+      catch (e) { if (e && e.code === "declined") { $("logInfo").textContent = "保存をやめました。"; return; } }
+    } else if (!window.claude) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = name; a.click();
+      $("logInfo").textContent = "CSVを保存しました。"; return;
+    }
+    const ta = $("csvText"); ta.hidden = false; ta.value = text; ta.select();
+    $("logInfo").textContent = "保存できなかったので、下の欄の内容をコピーして使ってください。";
+  });
+
+  ["pitchCol", "pitchRow"].forEach(id => $(id).addEventListener("change", () => last && last.ok && onResult(last)));
+  try { localStorage.removeItem("anotoTable"); } catch (e) { /* 前の版の設定を消す（保存できない環境では何もしない） */ }
+  const mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  if (mq && mq.addEventListener) mq.addEventListener("change", () => { drawMap(); if (mode !== "live") drawStill(); });
+
+  drawMap();
+  showIdle();
+})();
+</script>
+
+</body>
+</html>
